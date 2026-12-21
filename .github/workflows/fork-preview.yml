@@ -66,22 +66,39 @@ jobs:
           flutter pub get
           dart scripts/gen_l10n.dart
 
-      # Prints the formatter's changes as a patch that applies locally.
+      # Prints the formatter's changes as a patch that applies locally. The
+      # checks below still run; the last step fails the job for it.
       - name: Check formatting
+        id: format
+        continue-on-error: true
         run: |
           dart format lib test integration_test scripts/prepare_flutter_sdk.dart scripts/gen_l10n.dart
           git diff --exit-code
+          git checkout -- .
+
+      - name: Undo formatter changes before analyzing
+        if: steps.format.outcome == 'failure'
+        run: git checkout -- .
 
       - name: Analyze
         run: flutter analyze
 
       - name: Install media test tools
+        if: ${{ !cancelled() }}
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
+      # Upstream main has known failures; compare the list of failed tests.
       - name: Run tests
+        if: ${{ !cancelled() }}
         run: flutter test
+
+      - name: Fail on formatting
+        if: ${{ !cancelled() && steps.format.outcome == 'failure' }}
+        run: |
+          echo "Formatting changes needed; see the Check formatting step." >&2
+          exit 1
 
   rust:
     name: Rust checks
