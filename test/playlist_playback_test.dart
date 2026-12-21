@@ -63,7 +63,27 @@ class _Settings extends SettingsNotifier {
   void setPlayerMode(String mode) => state = state.copyWith(playerMode: mode);
 }
 
-class _Handler extends Fake implements MusicPlayerHandler {}
+/// Starts a song at once and records the list its loader builds next.
+class _Handler extends Fake implements MusicPlayerHandler {
+  _Handler(this.player);
+
+  final _Player player;
+
+  @override
+  Future<void> playWithQueue(
+    PlayableMedia song,
+    PlaybackQueueLoader load,
+  ) async {
+    player.queue = [song];
+    player.index = 0;
+    player.started.add(song.title);
+    final loaded = await load(Completer<void>().future);
+    if (loaded != null) {
+      player.queue = loaded.items;
+      player.index = loaded.index;
+    }
+  }
+}
 
 class _Player extends MusicPlayerController {
   int initializations = 0;
@@ -71,6 +91,9 @@ class _Player extends MusicPlayerController {
   int? index;
   bool? shuffle;
   bool? insertedNext;
+
+  /// Songs started before the rest of their list was looked up.
+  final started = <String>[];
 
   @override
   Future<void> enqueueMedia(
@@ -84,7 +107,7 @@ class _Player extends MusicPlayerController {
   @override
   Future<MusicPlayerHandler?> ensureInitialized() async {
     initializations++;
-    return _Handler();
+    return _Handler(this);
   }
 
   @override
@@ -102,7 +125,7 @@ class _Player extends MusicPlayerController {
 }
 
 class _Playback extends PlaybackController {
-  _Playback({super.openExternal});
+  _Playback({super.openExternal, this.holdFullLookup});
 
   final List<List<String>> resolvedRequests = [];
   final Map<String, String?> paths = {
@@ -111,9 +134,13 @@ class _Playback extends PlaybackController {
     'Last': 'content://library/last',
   };
 
+  /// While set, a lookup of more than one song waits for it.
+  final Future<void>? holdFullLookup;
+
   @override
   Future<List<String?>> resolveTrackFilePaths(List<Track> tracks) async {
     resolvedRequests.add(tracks.map((track) => track.id).toList());
+    if (tracks.length > 1) await holdFullLookup;
     return [for (final track in tracks) paths[track.id]];
   }
 }
@@ -1489,6 +1516,31 @@ void main() {
       'Selected',
     ]);
     expect(player.index, 2);
+  });
+
+  test('the chosen song plays before its list is looked up', () async {
+    final lookup = Completer<void>();
+    playback = _Playback(holdFullLookup: lookup.future);
+    final playing = container
+        .read(playbackProvider.notifier)
+        .playTrackList(_tracks, startIndex: 2);
+    await pumpEventQueue();
+    // Only the chosen song was looked up, and it already plays alone.
+    expect(playback.resolvedRequests, [
+      ['Selected'],
+      ['First', 'Unavailable', 'Selected', 'Last'],
+    ]);
+    expect(player.started, ['Selected']);
+    expect(player.queue.map((item) => item.title), ['Selected']);
+
+    lookup.complete();
+    await playing;
+    expect(player.queue.map((item) => item.title), [
+      'First',
+      'Selected',
+      'Last',
+    ]);
+    expect(player.index, 1);
   });
 
   test('unavailable selection starts the next playable track', () async {
