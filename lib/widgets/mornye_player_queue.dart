@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoButton, CupertinoColors, CupertinoIcons;
@@ -7,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mornye/l10n/l10n.dart';
 import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/theme/app_motion.dart';
 import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/widgets/mornye_queue_panel_row.dart';
 import 'package:mornye/widgets/mornye_squircle_border.dart';
@@ -59,6 +62,41 @@ class _MornyePlayerQueueState extends ConsumerState<MornyePlayerQueue> {
   /// The panel's marked song, which a click marks before a double click
   /// plays it.
   MediaItem? _marked;
+
+  final _scroll = ScrollController();
+
+  /// Set by a tap that plays a later song. The songs before it leave the
+  /// top of the list, so once the playing song changes the list returns to
+  /// the top, where the new next song is. Songs that change by themselves
+  /// leave the list where the listener has it.
+  bool _revealNext = false;
+
+  void _playFromQueue(MusicPlayerController controller, int index) {
+    _revealNext = true;
+    unawaited(controller.jumpTo(index));
+  }
+
+  void _showNext() {
+    if (!_revealNext) return;
+    _revealNext = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || _scroll.offset <= 0) return;
+      final motion = AppMotion.surface(context);
+      if (motion.duration == Duration.zero) {
+        _scroll.jumpTo(0);
+      } else {
+        unawaited(
+          _scroll.animateTo(0, duration: motion.duration, curve: motion.curve),
+        );
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -116,6 +154,7 @@ class _MornyePlayerQueueState extends ConsumerState<MornyePlayerQueue> {
         ),
       ),
     );
+    ref.listen(currentQueueIndexProvider, (_, _) => _showNext());
     final start = ref.watch(currentQueueIndexProvider) + 1;
     final count = queue.length - start;
     final controller = ref.read(musicPlayerControllerProvider);
@@ -219,6 +258,7 @@ class _MornyePlayerQueueState extends ConsumerState<MornyePlayerQueue> {
 
     final list = CustomScrollView(
       key: const PageStorageKey('mornye-player-queue'),
+      controller: _scroll,
       slivers: [
         SliverPadding(
           // The panel insets its rows itself, so its hairline runs edge to
@@ -515,7 +555,7 @@ class _MornyePlayerQueueState extends ConsumerState<MornyePlayerQueue> {
                     subtitle: playerQueueSubtitle(context.l10n, ref, item),
                     marked: identical(_marked, item),
                     onMark: () => setState(() => _marked = item),
-                    onPlay: () => controller.jumpTo(start + index),
+                    onPlay: () => _playFromQueue(controller, start + index),
                     onMenu: (anchor) => showQueuePanelEntryMenu(
                       context,
                       ref,
@@ -590,7 +630,7 @@ class _MornyePlayerQueueState extends ConsumerState<MornyePlayerQueue> {
                               ),
                             ),
                           ),
-                    onTap: () => controller.jumpTo(start + index),
+                    onTap: () => _playFromQueue(controller, start + index),
                   ),
                 );
               },

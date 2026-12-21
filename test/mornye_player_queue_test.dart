@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/gestures.dart';
@@ -24,9 +26,14 @@ class _Player extends MusicPlayerController {
   bool? shuffled;
   AudioServiceRepeatMode? repeat;
   final removed = <String>[];
+  void Function(int index)? onJump;
 
   @override
-  Future<void> jumpTo(int index) async => jumpedTo = index;
+  Future<void> jumpTo(int index) async {
+    jumpedTo = index;
+    onJump?.call(index);
+  }
+
   @override
   void moveQueueItem(int oldIndex, int newIndex) =>
       moved = (oldIndex, newIndex);
@@ -382,6 +389,84 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+  }
+
+  for (final tapped in [true, false]) {
+    testWidgets(
+      tapped
+          ? 'playing a song far down returns the list to the new next song'
+          : 'a song that changes by itself leaves the list where it is',
+      (tester) async {
+        final queue = [
+          // Long enough that the songs leaving the top never shorten the
+          // list below the place it was left.
+          for (var index = 0; index < 200; index++)
+            MediaItem(id: 'song-$index', title: 'Song $index', artist: 'A'),
+        ];
+        final states = StreamController<PlaybackState>();
+        final items = StreamController<MediaItem?>();
+        addTearDown(states.close);
+        addTearDown(items.close);
+        void play(int index) {
+          items.add(queue[index]);
+          states.add(PlaybackState(queueIndex: index));
+        }
+
+        final player = _Player()..onJump = play;
+        play(0);
+        final theme = MornyeTheme.build(Brightness.dark);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              settingsProvider.overrideWith(_Settings.new),
+              musicPlayerControllerProvider.overrideWithValue(player),
+              currentMediaItemProvider.overrideWithBuild(
+                (ref, notifier) => items.stream,
+              ),
+              playQueueProvider.overrideWith((ref) => Stream.value(queue)),
+              playbackStateProvider.overrideWith((ref) => states.stream),
+            ],
+            child: MaterialApp(
+              theme: theme,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: MornyePlayerQueue(colorScheme: theme.colorScheme),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final scrollable = find.byType(Scrollable).first;
+        ScrollPosition position() =>
+            tester.state<ScrollableState>(scrollable).position;
+        await tester.scrollUntilVisible(
+          find.text('Song 40'),
+          300,
+          scrollable: scrollable,
+        );
+        await tester.pumpAndSettle();
+        final offset = position().pixels;
+        expect(offset, greaterThan(0));
+
+        if (tapped) {
+          await tester.tap(find.text('Song 40'));
+        } else {
+          play(40);
+        }
+        await tester.pumpAndSettle();
+
+        expect(player.jumpedTo, tapped ? 40 : isNull);
+        expect(find.text('Song 40'), findsNothing);
+        if (tapped) {
+          expect(position().pixels, 0);
+          expect(find.text('Song 41').hitTestable(), findsOneWidget);
+        } else {
+          expect(position().pixels, offset);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('a list left far down opens there without building the rows '
