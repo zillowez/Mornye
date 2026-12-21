@@ -27,6 +27,7 @@ import 'package:mornye/widgets/app_snack_bar.dart';
 import 'package:mornye/services/file_export.dart';
 import 'package:mornye/utils/logger.dart';
 import 'package:mornye/widgets/album_detail_header.dart';
+import 'package:mornye/widgets/mornye_artist_header.dart';
 import 'package:mornye/widgets/header_toolbar_actions.dart';
 import 'package:mornye/widgets/song_share_sheet.dart';
 import 'package:mornye/widgets/cached_cover_image.dart';
@@ -387,7 +388,6 @@ class _LibraryTracksFolderScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     ref.watch(localLibraryProvider.select((s) => s.loadedIndexVersion));
     List<CollectionTrackEntry> entries;
 
@@ -439,6 +439,27 @@ class _LibraryTracksFolderScreenState
     _folderData.update(entries);
     pruneSelection(_folderData.keys);
 
+    final shown = entries;
+    final page = Builder(
+      builder: (context) => _buildPage(context, shown, loadingPlaylist),
+    );
+    if (!context.isMornye || widget.mode != LibraryTracksFolderMode.playlist) {
+      return page;
+    }
+    // A playlist's page takes its color from its cover, as an album's does.
+    return MornyeArtistSurface(
+      imageSource: _headerPaletteSource(entries, playlist),
+      neutralActions: true,
+      child: page,
+    );
+  }
+
+  Widget _buildPage(
+    BuildContext context,
+    List<CollectionTrackEntry> entries,
+    bool loadingPlaylist,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
     final title = switch (widget.mode) {
       LibraryTracksFolderMode.wishlist => context.l10n.collectionWishlist,
       LibraryTracksFolderMode.loved => context.l10n.collectionLoved,
@@ -1088,6 +1109,32 @@ class _LibraryTracksFolderScreenState
         .removePlaylistCover(playlistId);
   }
 
+  /// The first song's cover, which stands in for a collection without one
+  /// of its own. Loved songs show none.
+  String? _firstSongCover(List<CollectionTrackEntry> entries) {
+    if (widget.mode == LibraryTracksFolderMode.loved) return null;
+    final rawCoverUrl = _folderData.firstCover;
+    // A stored file path can name a file this device does not have, so the
+    // Library answers every cover that is not a web address.
+    if (entries.isEmpty || collectionCoverIsPortable(rawCoverUrl)) {
+      return rawCoverUrl;
+    }
+    return ref
+        .watch(localLibraryFirstCoverProvider(_folderData.coverRequest))
+        .maybeWhen(data: (cover) => cover, orElse: () => rawCoverUrl);
+  }
+
+  /// The picture the header shows, whose colors tint the page: a playlist's
+  /// own cover when it has one, otherwise its first song's.
+  String? _headerPaletteSource(
+    List<CollectionTrackEntry> entries,
+    UserPlaylistCollection? playlist,
+  ) {
+    final custom = playlist?.coverImagePath;
+    if (custom != null && custom.isNotEmpty) return custom;
+    return _firstSongCover(entries);
+  }
+
   Widget _buildAppBar(
     BuildContext context,
     ColorScheme colorScheme,
@@ -1097,17 +1144,8 @@ class _LibraryTracksFolderScreenState
   ) {
     final expandedHeight = calculateExpandedHeight(context);
     final customCoverPath = playlist?.coverImagePath;
-    final isLovedMode = widget.mode == LibraryTracksFolderMode.loved;
     final isPlaylistMode = widget.mode == LibraryTracksFolderMode.playlist;
-    final rawCoverUrl = isLovedMode ? null : _folderData.firstCover;
-    // A stored file path can name a file this device does not have, so the
-    // Library answers every cover that is not a web address.
-    final coverUrl =
-        isLovedMode || entries.isEmpty || collectionCoverIsPortable(rawCoverUrl)
-        ? rawCoverUrl
-        : ref
-              .watch(localLibraryFirstCoverProvider(_folderData.coverRequest))
-              .maybeWhen(data: (cover) => cover, orElse: () => rawCoverUrl);
+    final coverUrl = _firstSongCover(entries);
     final hasCustomCover =
         customCoverPath != null && customCoverPath.isNotEmpty;
     final hasCoverUrl = coverUrl != null;
@@ -1240,7 +1278,7 @@ class _LibraryTracksFolderScreenState
       showTitleInAppBar: false,
       showTitleListenable: showTitleNotifier,
       background: background,
-      paletteSource: coverUrl,
+      paletteSource: _headerPaletteSource(entries, playlist),
       blurAndScrimBackground: hasCustomCover || hasCoverUrl,
       coverBuilder: (context, coverSize) {
         if (hasCustomCover) {
