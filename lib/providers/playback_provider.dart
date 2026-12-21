@@ -291,6 +291,24 @@ class PlaybackController extends Notifier<PlaybackState> {
             : 'No local audio file is available to open. Download the track first.',
       );
     }
+    if (tracks.length > 1) {
+      // Finding every song's file can take a while in a long playlist, so
+      // the chosen song starts on its own while the rest are looked up.
+      final selected = tracks[safeStart];
+      final selectedPath =
+          (await resolveTrackFilePaths([selected])).single ?? startPath;
+      if (selectedPath != null) {
+        return playWithQueue(
+          playableFromTrack(selected, selectedPath),
+          (cancelled) => _trackListQueue(
+            tracks,
+            safeStart,
+            selectedPath,
+            cancelled,
+          ),
+        );
+      }
+    }
     final resolvedPaths = [...await resolveTrackFilePaths(tracks)];
     if (startPath != null) resolvedPaths[safeStart] ??= startPath;
 
@@ -347,6 +365,32 @@ class PlaybackController extends Notifier<PlaybackState> {
     throw Exception(
       'No local audio file is available to open. Download the track first.',
     );
+  }
+
+  /// The list around a song that is already playing, in the list's order so
+  /// Previous reaches the songs before it. Songs without a file are left
+  /// out.
+  Future<({List<PlayableMedia> items, int index})?> _trackListQueue(
+    List<Track> tracks,
+    int selected,
+    String selectedPath,
+    Future<void> cancelled,
+  ) async {
+    var active = true;
+    unawaited(cancelled.then((_) => active = false));
+    final paths = [...await resolveTrackFilePaths(tracks)];
+    if (!active || !ref.mounted) return null;
+    // The lookup can miss a file the first look found elsewhere.
+    paths[selected] ??= selectedPath;
+    final items = <PlayableMedia>[];
+    var index = -1;
+    for (var i = 0; i < tracks.length; i++) {
+      final path = paths[i];
+      if (path == null) continue;
+      if (i == selected) index = items.length;
+      items.add(playableFromTrack(tracks[i], path));
+    }
+    return (items: items, index: index);
   }
 
   /// Public wrapper so non-playback features (e.g. M3U export) reuse the
