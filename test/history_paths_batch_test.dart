@@ -75,6 +75,62 @@ void main() {
     },
   );
 
+  test('a title shared by two albums finds only the asked album', () async {
+    final db = HistoryDatabase.instance;
+    Map<String, dynamic> skit(String id, String album, int day) => {
+      ..._download(id, '/$id/skit.flac', day),
+      'trackName': 'Skit',
+      'albumName': album,
+      'spotifyId': id,
+      'isrc': 'USAAA260000$day',
+    };
+    HistoryLookupRequest lookup(String? album, {String? isrc}) =>
+        HistoryLookupRequest(
+          spotifyId: 'asked',
+          isrc: isrc,
+          trackName: 'Skit',
+          artistName: 'Artist',
+          fallbackAlbum: album,
+        );
+    final requests = [
+      lookup('First Album'),
+      lookup('Second Album'),
+      lookup('First Album (Deluxe Edition)'),
+      lookup('Unknown Album'),
+      lookup(null),
+      // The recording itself matches on any album.
+      lookup('Second Album', isrc: 'USAAA2600001'),
+    ];
+    Future<List<Object?>> found() async {
+      final batch = [
+        for (final row in await db.findExistingTracks(requests)) row?['id'],
+      ];
+      expect([
+        for (final request in requests)
+          (await db.findExistingTrack(request))?['id'],
+      ], batch);
+      return batch;
+    }
+
+    await db.upsert(skit('first', 'First Album', 1));
+    expect(await found(), ['first', null, 'first', 'first', 'first', 'first']);
+    expect(
+      await db.findByTrackAndArtist('Skit', 'Artist', albumName: 'Second Album'),
+      isNull,
+    );
+
+    // The newer download of another album does not hide the older one.
+    await db.upsert(skit('second', 'Second Album', 2));
+    expect(await found(), [
+      'first',
+      'second',
+      'first',
+      'second',
+      'second',
+      'first',
+    ]);
+  });
+
   test('many paths at once give what each gives alone', () async {
     // Enough paths that the asked one's keys fall in two queries.
     final fillers = <String>[];

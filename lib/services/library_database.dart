@@ -21,6 +21,7 @@ import 'package:mornye/services/library_schema.dart';
 import 'package:mornye/services/library_android_covers.dart';
 import 'package:mornye/services/platform_bridge.dart';
 import 'package:mornye/services/sqlite_helpers.dart' as sqlite;
+import 'package:mornye/utils/release_match.dart';
 
 export 'package:mornye/models/library_database_models.dart';
 
@@ -740,18 +741,23 @@ class LibraryDatabase {
 
   Future<Map<String, dynamic>?> findFirstByTrackAndArtist(
     String trackName,
-    String artistName,
-  ) async {
+    String artistName, {
+    String? albumName,
+  }) async {
     final db = await database;
     final rows = await db.query(
       visibleLibraryView,
       where: 'match_key = ?',
       whereArgs: [matchKeyFor(trackName, artistName)],
       orderBy: _orderByForSort(LocalLibrarySortMode.album),
-      limit: 1,
+      limit: isKnownRelease(albumName) ? null : 1,
     );
-    if (rows.isEmpty) return null;
-    return LibraryRowMapper.decode(rows.first);
+    for (final row in rows) {
+      if (mayBeSameRelease(albumName, row['album_name'] as String?)) {
+        return LibraryRowMapper.decode(row);
+      }
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>?> findExisting({
@@ -786,7 +792,9 @@ class LibraryDatabase {
     final byIsrc = <String, Map<String, dynamic>>{};
     final byMatchKey = <String, Map<String, dynamic>>{};
     final indexByAlbum = requests.any(
-      (request) => request.albumName?.isNotEmpty == true,
+      (request) =>
+          request.albumName?.isNotEmpty == true ||
+          isKnownRelease(request.fallbackAlbum),
     );
 
     Future<void> loadColumn(
@@ -818,6 +826,14 @@ class LibraryDatabase {
       ),
     ]);
 
+    // The songs of each title and artist, one for every album they are on.
+    final editions = <String, List<Map<String, dynamic>>>{};
+    if (requests.any((request) => isKnownRelease(request.fallbackAlbum))) {
+      for (final MapEntry(:key, :value) in byMatchKey.entries) {
+        (editions[key.split('\u0000').first] ??= []).add(value);
+      }
+    }
+
     return requests
         .map((request) {
           String key(String value) =>
@@ -826,9 +842,18 @@ class LibraryDatabase {
           if (id.isNotEmpty && byId[id] != null) return byId[id];
           final isrc = key(request.isrc?.trim() ?? '');
           if (isrc.isNotEmpty && byIsrc[isrc] != null) return byIsrc[isrc];
-          return byMatchKey[key(
-            matchKeyFor(request.trackName, request.artistName),
-          )];
+          final matchKey = matchKeyFor(request.trackName, request.artistName);
+          if (isKnownRelease(request.fallbackAlbum)) {
+            return editions[matchKey]
+                ?.where(
+                  (row) => mayBeSameRelease(
+                    request.fallbackAlbum,
+                    row['albumName'] as String?,
+                  ),
+                )
+                .firstOrNull;
+          }
+          return byMatchKey[key(matchKey)];
         })
         .toList(growable: false);
   }
@@ -863,9 +888,21 @@ class LibraryDatabase {
         matchKeys.add(value);
       }
     }
+    final matchAlbums = <String, List<String>>{};
+    for (final row in await db.rawQuery('''
+      SELECT DISTINCT song.match_key, song.album_name
+      FROM library_sources source
+      JOIN library song ON song.source_id = source.id
+      WHERE source.enabled = 1 AND source.available = 1
+    ''')) {
+      final key = row['match_key'] as String?;
+      if (key == null || key.isEmpty) continue;
+      (matchAlbums[key] ??= []).add(row['album_name'] as String? ?? '');
+    }
     final index = LocalLibraryLookupIndex(
       isrcs: Set<String>.unmodifiable(isrcs),
       matchKeys: Set<String>.unmodifiable(matchKeys),
+      matchAlbums: Map<String, List<String>>.unmodifiable(matchAlbums),
     );
     _lookupIndex = stamp == null ? null : (db: db, stamp: stamp, index: index);
     return index;

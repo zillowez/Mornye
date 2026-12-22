@@ -215,6 +215,7 @@ class _TrackItemWithStatus extends ConsumerWidget {
                 isrc: track.isrc,
                 trackName: track.name,
                 artistName: track.artistName,
+                albumName: track.albumName,
               ),
             ),
           )

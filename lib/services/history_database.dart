@@ -12,6 +12,7 @@ import 'package:mornye/utils/isrc_utils.dart' as isrc;
 import 'package:mornye/utils/ios_container_paths.dart';
 import 'package:mornye/utils/logger.dart';
 import 'package:mornye/utils/path_match_keys.dart';
+import 'package:mornye/utils/release_match.dart';
 
 final _log = AppLogger('HistoryDatabase');
 final Future<SharedPreferences> _prefs = SharedPreferences.getInstance();
@@ -23,7 +24,12 @@ class HistoryLookupRequest {
   final String? isrc;
   final String trackName;
   final String artistName;
+
+  /// Limits every match to this album.
   final String? albumName;
+
+  /// Rules out a song of another album when only the title and artist match.
+  final String? fallbackAlbum;
 
   const HistoryLookupRequest({
     required this.spotifyId,
@@ -31,6 +37,7 @@ class HistoryLookupRequest {
     required this.trackName,
     required this.artistName,
     this.albumName,
+    this.fallbackAlbum,
   });
 
   String get lookupKey => sqlite.albumLookupKey(
@@ -47,11 +54,18 @@ class HistoryLookupRequest {
           isrc == other.isrc &&
           trackName == other.trackName &&
           artistName == other.artistName &&
-          albumName == other.albumName;
+          albumName == other.albumName &&
+          fallbackAlbum == other.fallbackAlbum;
 
   @override
-  int get hashCode =>
-      Object.hash(spotifyId, isrc, trackName, artistName, albumName);
+  int get hashCode => Object.hash(
+    spotifyId,
+    isrc,
+    trackName,
+    artistName,
+    albumName,
+    fallbackAlbum,
+  );
 }
 
 class HistoryBatchLookupRequest {
@@ -439,11 +453,37 @@ class HistoryDatabase {
 
   Future<Map<String, dynamic>?> findByTrackAndArtist(
     String trackName,
-    String artistName,
-  ) async {
+    String artistName, {
+    String? albumName,
+  }) async {
     final key = matchKeyFor(trackName, artistName);
     if (key.isEmpty) return null;
-    return _firstRow(await database, 'match_key = ?', [key]);
+    return _firstSameSong(await database, key, albumName);
+  }
+
+  /// The newest row with [matchKey] that can be the song of [albumName].
+  Future<Map<String, dynamic>?> _firstSameSong(
+    Database db,
+    String matchKey,
+    String? albumName, {
+    List<String>? columns,
+  }) async {
+    if (!isKnownRelease(albumName)) {
+      return _firstRow(db, 'match_key = ?', [matchKey], columns: columns);
+    }
+    final rows = await db.query(
+      'history',
+      columns: columns == null ? null : {...columns, 'album_name'}.toList(),
+      where: 'match_key = ?',
+      whereArgs: [matchKey],
+      orderBy: 'sort_added DESC, id DESC',
+    );
+    for (final row in rows) {
+      if (mayBeSameRelease(albumName, row['album_name'] as String?)) {
+        return _dbRowToJson(row);
+      }
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>?> getById(String id) async =>
@@ -592,6 +632,14 @@ class HistoryDatabase {
 
     final matchKey = matchKeyFor(request.trackName, request.artistName);
     if (matchKey.isEmpty) return null;
+    if (album.isEmpty) {
+      return _firstSameSong(
+        db,
+        matchKey,
+        request.fallbackAlbum,
+        columns: columns,
+      );
+    }
     return first('match_key = ?', [matchKey]);
   }
 
@@ -618,6 +666,7 @@ class HistoryDatabase {
       final chunk = requests.sublist(chunkStart, chunkEnd);
       final candidateRows = <String>[];
       final args = <Object?>[];
+      final matchKeyPriorities = List<int>.filled(chunk.length, -1);
 
       void addCandidate(
         int requestIndex,
@@ -656,6 +705,7 @@ class HistoryDatabase {
           'isrc_norm',
           normalizeIsrc(request.isrc),
         );
+        matchKeyPriorities[requestIndex] = priority;
         addCandidate(
           requestIndex,
           priority,
@@ -667,7 +717,9 @@ class HistoryDatabase {
       final albums = [
         for (final request in chunk) normalizeLookupText(request.albumName),
       ];
-      final albumColumn = albums.any((album) => album.isNotEmpty)
+      final albumColumn =
+          albums.any((album) => album.isNotEmpty) ||
+              chunk.any((request) => isKnownRelease(request.fallbackAlbum))
           ? ', sort_album'
           : '';
 
@@ -699,18 +751,26 @@ class HistoryDatabase {
           JOIN history h ON h.match_key = c.lookup_value
           WHERE c.lookup_kind = 'match_key'
         )
-        SELECT request_index, id, file_path, origin_file_path $albumColumn
+        SELECT request_index, priority, id, file_path, origin_file_path $albumColumn
         FROM matches
         ORDER BY request_index, priority, sort_added DESC, id DESC
       ''', args);
       for (final row in rows) {
         final localIndex = (row['request_index'] as num).toInt();
+        final resultIndex = chunkStart + localIndex;
+        if (results[resultIndex] != null) continue;
         if (albums[localIndex].isNotEmpty &&
             albums[localIndex] != row['sort_album']) {
           continue;
         }
-        final resultIndex = chunkStart + localIndex;
-        results[resultIndex] ??= {
+        if (row['priority'] == matchKeyPriorities[localIndex] &&
+            !mayBeSameRelease(
+              chunk[localIndex].fallbackAlbum,
+              row['sort_album'] as String?,
+            )) {
+          continue;
+        }
+        results[resultIndex] = {
           'id': row['id'],
           'filePath': _normalizeIosPath(row['file_path'] as String?),
           'originFilePath': ?row['origin_file_path'],

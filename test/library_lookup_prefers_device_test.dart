@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart'
     show databaseFactoryFfi, sqfliteFfiInit;
+import 'package:mornye/providers/local_library_provider.dart';
 import 'package:mornye/services/library_database.dart';
 import 'package:mornye/services/library_row_mapper.dart';
 
@@ -129,6 +130,53 @@ void main() {
       );
     },
   );
+
+  test('a title shared by two albums finds only the asked album', () async {
+    final library = LibraryDatabase.instance;
+    LocalLibraryBatchLookupRequest query(String album) =>
+        LocalLibraryBatchLookupRequest(
+          trackName: 'Song',
+          artistName: 'Band',
+          fallbackAlbum: album,
+        );
+    final queries = [
+      query('LP (Deluxe Edition)'),
+      query('Other LP'),
+      query('Unknown Album'),
+    ];
+    Future<List<Object?>> found() async => [
+      for (final row in await library.findExistingBatch(queries)) row?['id'],
+    ];
+    Future<Object?> first(String album) async =>
+        (await library.findFirstByTrackAndArtist(
+          'Song',
+          'Band',
+          albumName: album,
+        ))?['albumName'];
+    Future<bool> badge(String album) async {
+      final index = await library.getLookupIndex();
+      return LocalLibraryState(
+        trackKeySet: index.matchKeys,
+        trackAlbums: index.matchAlbums,
+      ).hasTrack('Song', 'Band', albumName: album);
+    }
+
+    expect(await found(), ['b-device', null, 'b-device']);
+    expect(await first('Other LP'), isNull);
+    expect(await badge('Other LP'), isFalse);
+    expect(await badge('LP (Deluxe Edition)'), isTrue);
+
+    await add(
+      await library.database,
+      id: 'c-other',
+      source: 'music',
+      path: '/other/Song.flac',
+      albumName: 'Other LP',
+    );
+    expect(await found(), ['b-device', 'c-other', 'b-device']);
+    expect(await first('Other LP'), 'Other LP');
+    expect(await badge('Other LP'), isTrue);
+  });
 
   test('a song only another device has is still found', () async {
     final db = await LibraryDatabase.instance.database;

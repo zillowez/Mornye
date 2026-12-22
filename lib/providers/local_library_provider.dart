@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:mornye/utils/release_match.dart';
 import 'package:mornye/utils/saf_display_path.dart';
 import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,6 +56,7 @@ class LocalLibraryState {
   /// Files the last scan of each source could not read, by source ID.
   final Map<String, LibraryScanFailures> scanFailures;
   final Set<String> _trackKeySet;
+  final Map<String, List<String>> _trackAlbums;
   final Set<String> _isrcSet;
 
   LocalLibraryState({
@@ -77,23 +79,35 @@ class LocalLibraryState {
     this.excludedDownloadedCount = 0,
     this.scanFailures = const {},
     Set<String>? trackKeySet,
+    Map<String, List<String>>? trackAlbums,
     Set<String>? isrcSet,
   }) : _trackKeySet = trackKeySet ?? const <String>{},
+       _trackAlbums = trackAlbums ?? const <String, List<String>>{},
        _isrcSet = isrcSet ?? const <String>{};
 
   bool hasIsrc(String isrc) => _isrcSet.contains(isrc);
 
-  bool hasTrack(String trackName, String artistName) {
+  /// With [albumName], a song of the same title on another album is not it.
+  bool hasTrack(String trackName, String artistName, {String? albumName}) {
     final key = LibraryDatabase.matchKeyFor(trackName, artistName);
-    return _trackKeySet.contains(key);
+    if (!_trackKeySet.contains(key)) return false;
+    return _trackAlbums[key]?.any(
+          (album) => mayBeSameRelease(albumName, album),
+        ) ??
+        true;
   }
 
-  bool existsInLibrary({String? isrc, String? trackName, String? artistName}) {
+  bool existsInLibrary({
+    String? isrc,
+    String? trackName,
+    String? artistName,
+    String? albumName,
+  }) {
     if (isrc != null && isrc.isNotEmpty && hasIsrc(isrc)) {
       return true;
     }
     if (trackName != null && artistName != null) {
-      return hasTrack(trackName, artistName);
+      return hasTrack(trackName, artistName, albumName: albumName);
     }
     return false;
   }
@@ -120,6 +134,7 @@ class LocalLibraryState {
     int? excludedDownloadedCount,
     Map<String, LibraryScanFailures>? scanFailures,
     Set<String>? trackKeySet,
+    Map<String, List<String>>? trackAlbums,
     Set<String>? isrcSet,
   }) {
     return LocalLibraryState(
@@ -147,6 +162,7 @@ class LocalLibraryState {
           excludedDownloadedCount ?? this.excludedDownloadedCount,
       scanFailures: scanFailures ?? this.scanFailures,
       trackKeySet: trackKeySet ?? _trackKeySet,
+      trackAlbums: trackAlbums ?? _trackAlbums,
       isrcSet: isrcSet ?? _isrcSet,
     );
   }
@@ -354,6 +370,7 @@ class LocalLibraryNotifier extends Notifier<LocalLibraryState> {
           scanFailures: scanFailures,
           sources: sources,
           trackKeySet: lookupIndex.matchKeys,
+          trackAlbums: lookupIndex.matchAlbums,
           isrcSet: lookupIndex.isrcs,
         );
         ref.read(localLibraryIndexRevisionProvider.notifier)._bump();
@@ -842,9 +859,14 @@ class LocalLibraryNotifier extends Notifier<LocalLibraryState> {
 
   Future<LocalLibraryItem?> findByTrackAndArtistAsync(
     String trackName,
-    String artistName,
-  ) async {
-    final json = await _db.findFirstByTrackAndArtist(trackName, artistName);
+    String artistName, {
+    String? albumName,
+  }) async {
+    final json = await _db.findFirstByTrackAndArtist(
+      trackName,
+      artistName,
+      albumName: albumName,
+    );
     return json == null ? null : LocalLibraryItem.fromJson(json);
   }
 
@@ -853,6 +875,7 @@ class LocalLibraryNotifier extends Notifier<LocalLibraryState> {
     String? isrc,
     String? trackName,
     String? artistName,
+    String? albumName,
   }) async {
     if (id != null && id.isNotEmpty) {
       final byId = await getById(id);
@@ -863,7 +886,11 @@ class LocalLibraryNotifier extends Notifier<LocalLibraryState> {
       if (byIsrc != null) return byIsrc;
     }
     if (trackName != null && artistName != null) {
-      return findByTrackAndArtistAsync(trackName, artistName);
+      return findByTrackAndArtistAsync(
+        trackName,
+        artistName,
+        albumName: albumName,
+      );
     }
     return null;
   }

@@ -46,8 +46,9 @@ class _History extends DownloadHistoryNotifier {
   @override
   Future<DownloadHistoryItem?> findByTrackAndArtistAsync(
     String trackName,
-    String artistName,
-  ) async => null;
+    String artistName, {
+    String? albumName,
+  }) async => null;
 }
 
 class _Playback extends PlaybackController {

@@ -14,6 +14,7 @@ import 'package:mornye/services/history_maintenance.dart';
 import 'package:mornye/services/source_metadata_events.dart';
 import 'package:mornye/utils/logger.dart';
 import 'package:mornye/utils/file_access.dart';
+import 'package:mornye/utils/release_match.dart';
 import 'package:mornye/utils/string_utils.dart';
 import 'package:mornye/utils/audio_format_utils.dart';
 import 'package:mornye/utils/int_utils.dart';
@@ -727,12 +728,21 @@ class DownloadHistoryNotifier extends Notifier<DownloadHistoryState> {
 
   Future<DownloadHistoryItem?> findByTrackAndArtistAsync(
     String trackName,
-    String artistName,
-  ) async {
-    final inMemory = state.findByTrackAndArtist(trackName, artistName);
+    String artistName, {
+    String? albumName,
+  }) async {
+    final inMemory = state.findByTrackAndArtist(
+      trackName,
+      artistName,
+      albumName: albumName,
+    );
     if (inMemory != null) return inMemory;
 
-    final json = await _db.findByTrackAndArtist(trackName, artistName);
+    final json = await _db.findByTrackAndArtist(
+      trackName,
+      artistName,
+      albumName: albumName,
+    );
     if (json == null) return null;
     return DownloadHistoryItem.fromJson(json);
   }
@@ -752,6 +762,7 @@ class DownloadHistoryNotifier extends Notifier<DownloadHistoryState> {
     final byTrackArtist = state.findByTrackAndArtist(
       request.trackName,
       request.artistName,
+      albumName: request.fallbackAlbum,
     );
     if (byTrackArtist != null) return byTrackArtist;
 
@@ -780,7 +791,11 @@ class DownloadHistoryNotifier extends Notifier<DownloadHistoryState> {
         hits[i] = true;
         continue;
       }
-      if (state.findByTrackAndArtist(request.trackName, request.artistName) !=
+      if (state.findByTrackAndArtist(
+            request.trackName,
+            request.artistName,
+            albumName: request.fallbackAlbum,
+          ) !=
           null) {
         hits[i] = true;
         continue;
@@ -1531,6 +1546,7 @@ HistoryLookupRequest historyLookupForTrack(
     trackName: track.name,
     artistName: track.artistName,
     albumName: matchAlbum ? track.albumName : null,
+    fallbackAlbum: matchAlbum ? null : track.albumName,
   );
 }
 
@@ -1555,6 +1571,7 @@ typedef _MemoryLookupKeys = ({
   List<String> spotifyIds,
   String isrc,
   String trackArtist,
+  String? fallbackAlbum,
 });
 
 _MemoryLookupKeys _memoryLookupKeys(HistoryLookupRequest request) => (
@@ -1564,6 +1581,7 @@ _MemoryLookupKeys _memoryLookupKeys(HistoryLookupRequest request) => (
     request.trackName,
     request.artistName,
   ),
+  fallbackAlbum: request.fallbackAlbum,
 );
 
 bool _historyLookupExistsInMemory(
@@ -1578,7 +1596,9 @@ bool _historyLookupExistsInMemory(
     return true;
   }
 
-  return state.findByTrackArtistKey(keys.trackArtist) != null;
+  final sameTitle = state.findByTrackArtistKey(keys.trackArtist);
+  return sameTitle != null &&
+      mayBeSameRelease(keys.fallbackAlbum, sameTitle.albumName);
 }
 
 Set<String> _mergeVisibleHistoryKeys(
@@ -1618,7 +1638,7 @@ class _VisibleHistoryBatchExistsNotifier extends Notifier<Set<String>> {
   late final ({
     Map<String, List<String>> bySpotifyId,
     Map<String, List<String>> byIsrc,
-    Map<String, List<String>> byTrackArtist,
+    Map<String, List<int>> byTrackArtist,
   })
   _reverseIndex = _buildReverseIndex();
   List<DownloadHistoryItem>? _mergedLookupItems;
@@ -1628,12 +1648,12 @@ class _VisibleHistoryBatchExistsNotifier extends Notifier<Set<String>> {
   ({
     Map<String, List<String>> bySpotifyId,
     Map<String, List<String>> byIsrc,
-    Map<String, List<String>> byTrackArtist,
+    Map<String, List<int>> byTrackArtist,
   })
   _buildReverseIndex() {
     final bySpotifyId = <String, List<String>>{};
     final byIsrc = <String, List<String>>{};
-    final byTrackArtist = <String, List<String>>{};
+    final byTrackArtist = <String, List<int>>{};
     for (var i = 0; i < _memoryKeys.length; i++) {
       final memory = _memoryKeys[i];
       final lookupKey = _lookupKeys[i];
@@ -1644,7 +1664,7 @@ class _VisibleHistoryBatchExistsNotifier extends Notifier<Set<String>> {
         (byIsrc[memory.isrc] ??= <String>[]).add(lookupKey);
       }
       if (memory.trackArtist.isNotEmpty) {
-        (byTrackArtist[memory.trackArtist] ??= <String>[]).add(lookupKey);
+        (byTrackArtist[memory.trackArtist] ??= <int>[]).add(i);
       }
     }
     return (
@@ -1675,7 +1695,15 @@ class _VisibleHistoryBatchExistsNotifier extends Notifier<Set<String>> {
       item.artistName,
     );
     if (trackArtist.isNotEmpty) {
-      addAll(_reverseIndex.byTrackArtist[trackArtist]);
+      addAll([
+        for (final index
+            in _reverseIndex.byTrackArtist[trackArtist] ?? const <int>[])
+          if (mayBeSameRelease(
+            _memoryKeys[index].fallbackAlbum,
+            item.albumName,
+          ))
+            _lookupKeys[index],
+      ]);
     }
     return matched;
   }

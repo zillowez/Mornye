@@ -1,4 +1,5 @@
 import 'package:mornye/utils/path_match_keys.dart';
+import 'package:mornye/utils/release_match.dart';
 import 'package:mornye/utils/string_utils.dart';
 
 /// Another transfer published the same origin while this one was fetching.
@@ -414,10 +415,19 @@ class DownloadHistoryState {
 
   DownloadHistoryItem? getByIsrc(String isrc) => _byIsrc[isrc];
 
+  /// The newest download with this title and artist, or null when
+  /// [albumName] shows it is a different song; an older download can still
+  /// match in the database.
   DownloadHistoryItem? findByTrackAndArtist(
     String trackName,
-    String artistName,
-  ) => findByTrackArtistKey(trackArtistKey(trackName, artistName));
+    String artistName, {
+    String? albumName,
+  }) {
+    final item = findByTrackArtistKey(trackArtistKey(trackName, artistName));
+    return item != null && mayBeSameRelease(albumName, item.albumName)
+        ? item
+        : null;
+  }
 
   DownloadHistoryItem? findByTrackArtistKey(String key) =>
       key.isEmpty ? null : _byTrackArtistKey[key];

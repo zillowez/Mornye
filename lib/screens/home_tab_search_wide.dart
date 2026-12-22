@@ -560,6 +560,7 @@ class _SearchTopSongCard extends ConsumerWidget {
               isrc: track.isrc,
               trackName: track.name,
               artistName: track.artistName,
+              albumName: track.albumName,
             ),
           ),
         );
@@ -703,6 +704,7 @@ class _SearchSongCoverCell extends ConsumerWidget {
               isrc: track.isrc,
               trackName: track.name,
               artistName: track.artistName,
+              albumName: track.albumName,
             ),
           ),
         );

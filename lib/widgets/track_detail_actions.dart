@@ -175,6 +175,7 @@ Future<Set<int>> localLibraryMatchIndices(
               trackName: track.name,
               artistName: track.artistName,
               albumName: matchAlbum ? track.albumName : null,
+              fallbackAlbum: matchAlbum ? null : track.albumName,
             ),
         ]);
     return {

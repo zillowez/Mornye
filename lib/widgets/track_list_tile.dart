@@ -92,6 +92,7 @@ class TrackListTile extends ConsumerWidget {
                 isrc: track.isrc,
                 trackName: track.name,
                 artistName: track.artistName,
+                albumName: track.albumName,
               ),
             ),
           )
@@ -224,6 +225,7 @@ class TrackListTile extends ConsumerWidget {
               isrc: track.isrc,
               trackName: track.name,
               artistName: track.artistName,
+              albumName: track.albumName,
             );
     if (settings.allowQualityVariants && (isInHistory || isInLocalLibrary)) {
       onDownload(forceQualityPicker: true);
@@ -270,6 +272,7 @@ class TrackListTileBadges extends ConsumerWidget {
               isrc: track.isrc,
               trackName: track.name,
               artistName: track.artistName,
+              albumName: track.albumName,
             ),
           ),
         );

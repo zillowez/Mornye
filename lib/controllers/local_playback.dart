@@ -46,6 +46,7 @@ Future<bool> playLocalIfAvailable(
     historyItem ??= await historyNotifier.findByTrackAndArtistAsync(
       track.name,
       track.artistName,
+      albumName: track.albumName,
     );
 
     if (historyItem != null) {
@@ -77,6 +78,7 @@ Future<bool> playLocalIfAvailable(
           isrc: isrc,
           trackName: track.name,
           artistName: track.artistName,
+          albumName: track.albumName,
         );
 
     if (localItem != null && await fileExists(localItem.filePath)) {

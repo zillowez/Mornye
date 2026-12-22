@@ -1566,7 +1566,11 @@ class _CollectionTrackTile extends ConsumerWidget {
           final byIsrc = state.getByIsrc(isrc);
           if (byIsrc != null) return byIsrc;
         }
-        return state.findByTrackAndArtist(track.name, track.artistName);
+        return state.findByTrackAndArtist(
+          track.name,
+          track.artistName,
+          albumName: track.albumName,
+        );
       }),
     );
     final showLocalLibraryIndicator = ref.watch(
@@ -1582,6 +1586,7 @@ class _CollectionTrackTile extends ConsumerWidget {
                 isrc: isrc,
                 trackName: track.name,
                 artistName: track.artistName,
+                albumName: track.albumName,
               );
             }),
           )
@@ -1795,6 +1800,7 @@ Future<void> _openCollectionTrack(
   historyItem ??= await historyNotifier.findByTrackAndArtistAsync(
     track.name,
     track.artistName,
+    albumName: track.albumName,
   );
   if (!context.mounted) return;
 
@@ -1822,6 +1828,7 @@ Future<void> _openCollectionTrack(
               isrc: track.isrc,
               trackName: track.name,
               artistName: track.artistName,
+              albumName: track.albumName,
             )
       : null;
   if (!context.mounted) return;

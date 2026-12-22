@@ -122,6 +122,7 @@ extension _LocalLibrarySources on LocalLibraryNotifier {
       excludedDownloadedCount: excludedDownloadedCount,
       sources: sources,
       trackKeySet: index.matchKeys,
+      trackAlbums: index.matchAlbums,
       isrcSet: index.isrcs,
     );
     ref.read(localLibraryIndexRevisionProvider.notifier)._bump();

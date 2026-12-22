@@ -22,6 +22,7 @@ Future<String?> firstTrackSongFile(
         isrc: track.isrc,
         trackName: track.name,
         artistName: track.artistName,
+        fallbackAlbum: track.albumName,
       ),
   ]);
   final scanned = await library.findExistingBatch([
@@ -31,6 +32,7 @@ Future<String?> firstTrackSongFile(
         isrc: track.isrc,
         trackName: track.name,
         artistName: track.artistName,
+        fallbackAlbum: track.albumName,
       ),
   ]);
   for (var index = 0; index < tracks.length; index++) {
@@ -67,6 +69,7 @@ resolveTrackFiles(
               isrc: track.isrc,
               trackName: track.name,
               artistName: track.artistName,
+              fallbackAlbum: track.albumName,
             ),
         ])
       : Future.value(List<Map<String, dynamic>?>.filled(tracks.length, null));
@@ -77,6 +80,7 @@ resolveTrackFiles(
         isrc: track.isrc,
         trackName: track.name,
         artistName: track.artistName,
+        fallbackAlbum: track.albumName,
       ),
   ]);
   final localMatches = await localFuture;

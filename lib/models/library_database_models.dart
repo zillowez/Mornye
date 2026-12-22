@@ -260,9 +260,13 @@ class LocalLibraryLookupIndex {
   final Set<String> isrcs;
   final Set<String> matchKeys;
 
+  /// The albums the songs of each match key are on.
+  final Map<String, List<String>> matchAlbums;
+
   const LocalLibraryLookupIndex({
     this.isrcs = const <String>{},
     this.matchKeys = const <String>{},
+    this.matchAlbums = const <String, List<String>>{},
   });
 }
 
@@ -271,7 +275,12 @@ class LocalLibraryBatchLookupRequest {
   final String? isrc;
   final String trackName;
   final String artistName;
+
+  /// Limits every match to this album.
   final String? albumName;
+
+  /// Rules out a song of another album when only the title and artist match.
+  final String? fallbackAlbum;
 
   const LocalLibraryBatchLookupRequest({
     this.id,
@@ -279,6 +288,7 @@ class LocalLibraryBatchLookupRequest {
     required this.trackName,
     required this.artistName,
     this.albumName,
+    this.fallbackAlbum,
   });
 }
 

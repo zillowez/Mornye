@@ -188,6 +188,7 @@ extension _HomeTabSearchDesktopUI on _HomeTabState {
                     isrc: track.isrc,
                     trackName: track.name,
                     artistName: track.artistName,
+                    albumName: track.albumName,
                   );
           _TrackItemWithStatus.activate(
             context,

@@ -968,6 +968,7 @@ extension _ArtistScreenSections on _ArtistScreenState {
                     isrc: track.isrc,
                     trackName: track.name,
                     artistName: track.artistName,
+                    albumName: track.albumName,
                   ),
                 ),
               )
