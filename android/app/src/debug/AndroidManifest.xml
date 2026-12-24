@@ -4,4 +4,33 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Lock screen probe: lets Mornye open an activity from the background. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+
+    <application>
+        <provider
+            android:name=".LockScreenProbeInit"
+            android:authorities="${applicationId}.lockscreenprobe"
+            android:exported="false" />
+        <activity
+            android:name=".LockScreenProbeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:screenOrientation="portrait"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity
+            android:name=".LockScreenProbeSetupActivity"
+            android:exported="true"
+            android:label="Lock screen test"
+            android:taskAffinity="${applicationId}.lockscreenprobe"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>
