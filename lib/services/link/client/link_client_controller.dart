@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +10,7 @@ import 'package:mornye/services/link/client/link_client_bonsoir.dart';
 import 'package:mornye/services/link/client/link_client_discovery.dart';
 import 'package:mornye/services/link/client/link_client_http.dart';
 import 'package:mornye/services/link/client/link_client_library.dart';
+import 'package:mornye/services/link/client/link_client_network.dart';
 import 'package:mornye/services/link/client/link_client_pairing.dart';
 import 'package:mornye/services/link/client/link_client_session.dart';
 import 'package:mornye/services/link/client/link_client_store.dart';
@@ -64,7 +64,7 @@ class LinkClientEnvironment {
   /// [LocalNetworkPermissionException] when refused.
   final Future<void> Function() ensureLocalNetwork;
 
-  /// Whether Wi-Fi or Ethernet is connected.
+  /// Whether Wi-Fi or Ethernet is connected, or this phone is a hotspot.
   final Future<bool> Function() onLocalNetwork;
 
   /// Interface changes can invalidate discovery even when Wi-Fi stays on.
@@ -118,16 +118,8 @@ class LinkClientEnvironment {
     return Platform.isIOS ? 'iPhone' : 'Android';
   }
 
-  static Future<bool> _onLocalNetwork() async {
-    try {
-      final results = await Connectivity().checkConnectivity();
-      return results.contains(ConnectivityResult.wifi) ||
-          results.contains(ConnectivityResult.ethernet);
-    } catch (_) {
-      // Unknown: do not warn about something we could not check.
-      return true;
-    }
-  }
+  static Future<bool> _onLocalNetwork() =>
+      linkOnLocalNetwork(connectivity: ConnectivityMonitor.instance.check);
 }
 
 final linkClientEnvironmentProvider = Provider<LinkClientEnvironment>(

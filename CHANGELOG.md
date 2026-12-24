@@ -11,6 +11,12 @@ first: the dialog stops at 2000 characters in versions before 5.4.5 and at
 Versions 4.9.7 to 5.4.0 have their notes on the
 [releases page](https://github.com/mornyeapp/Mornye/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- **Mornye Link over your phone's hotspot**: A phone that shares its mobile data with a computer now finds that computer in Mornye Link. Before, it said *Not on Wi-Fi* and never looked for it.
+
 ## [5.6.0] - 2026-12-24
 
 ### Added

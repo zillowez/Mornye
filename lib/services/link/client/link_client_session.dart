@@ -319,7 +319,8 @@ class LinkClientSession
   var _paused = false;
   var _disposed = false;
 
-  /// Whether Wi-Fi or Ethernet is up, as the controller last reported.
+  /// Whether the phone is on a local network, or shares its own, as the
+  /// controller last reported.
   var _localNetwork = true;
 
   /// The public origin worked on this network: reconnects skip the LAN
