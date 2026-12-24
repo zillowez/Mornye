@@ -11,6 +11,12 @@ first: the dialog stops at 2000 characters in versions before 5.4.5 and at
 Versions 4.9.7 to 5.4.0 have their notes on the
 [releases page](https://github.com/mornyeapp/Mornye/releases).
 
+## [Unreleased]
+
+### Added
+
+- **Player widgets in the Mornye style**: On Android, *Layout* in the widget's settings now also offers *Mornye*, with plain buttons on the cover's color in four sizes. The largest lets the cover fade into the background, as Now Playing does. On a Samsung phone, a see-through background blurs the wallpaper behind the widget.
+
 ## [5.6.0] - 2026-12-24
 
 ### Added

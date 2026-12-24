@@ -406,10 +406,12 @@ class PlayerWidgetService {
     if (!await file.exists() || await file.length() > 20 * 1024 * 1024) {
       return null;
     }
+    // Android's cover layouts fill the whole widget with it.
+    final side = Platform.isAndroid ? 512 : 256;
     final codec = await ui.instantiateImageCodec(
       await file.readAsBytes(),
-      targetWidth: 256,
-      targetHeight: 256,
+      targetWidth: side,
+      targetHeight: side,
     );
     try {
       final frame = await codec.getNextFrame();

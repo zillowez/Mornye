@@ -16,6 +16,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
 import android.os.Bundle
 import android.os.Build
@@ -36,16 +38,22 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * The player widget's layouts, by the room a launcher gives it. The last
- * three are the classic look, which has no progress line or extras.
+ * The player widget's layouts, by the room a launcher gives it. CLASSIC
+ * is the classic look, which has no progress line or extras, and MORNYE the
+ * one drawn like the app's Mornye style.
  */
 internal enum class PlayerWidgetSize {
     IMMERSIVE, WIDE, NARROW, TALL, COVER, MINI, STRIP, TINY,
     CLASSIC_WIDE, CLASSIC_TALL, CLASSIC_COMPACT,
+    MORNYE_BAR, MORNYE_CARD, MORNYE_COVER, MORNYE_PLAYER,
 }
 
-/** The widget's stored look: "detailed" (the default) or "classic". */
+/** The widget's stored look: "detailed" (the default), "classic" or "mornye". */
 internal const val PLAYER_WIDGET_CLASSIC = "classic"
+internal const val PLAYER_WIDGET_MORNYE = "mornye"
+
+/** The share of the large Mornye layout its cover takes, as widget_player_mornye.xml lays it out. */
+private const val PLAYER_WIDGET_MELT_SHARE = 0.72f
 
 /** The smallest side, in dp, the classic look was made for. */
 internal const val PLAYER_WIDGET_CLASSIC_MIN = 120
@@ -69,8 +77,34 @@ internal fun playerWidgetPreviewScale(width: Int, height: Int, maxWidth: Int, ma
     minOf(1f, maxWidth / width.toFloat(), maxHeight / height.toFloat())
 
 /** The layout for a widget with the stored [look] at [width] by [height] dp. */
-internal fun playerWidgetLayoutSize(look: String?, width: Int, height: Int): PlayerWidgetSize =
-    if (look == PLAYER_WIDGET_CLASSIC) playerWidgetClassicSize(width, height) else playerWidgetSize(width, height)
+internal fun playerWidgetLayoutSize(look: String?, width: Int, height: Int): PlayerWidgetSize = when (look) {
+    PLAYER_WIDGET_CLASSIC -> playerWidgetClassicSize(width, height)
+    PLAYER_WIDGET_MORNYE -> playerWidgetMornyeSize(width, height)
+    else -> playerWidgetSize(width, height)
+}
+
+/** The Mornye look's layouts; a single column keeps the plain square cover. */
+internal fun playerWidgetMornyeSize(width: Int, height: Int): PlayerWidgetSize = when {
+    width < 130 -> PlayerWidgetSize.TINY
+    height >= 240 && width >= 230 -> PlayerWidgetSize.MORNYE_PLAYER
+    height in 130 until 240 && width >= 300 -> PlayerWidgetSize.MORNYE_CARD
+    height < 130 && width >= 230 -> PlayerWidgetSize.MORNYE_BAR
+    else -> PlayerWidgetSize.MORNYE_COVER
+}
+
+/** Whether [size] at [width] dp has room for shuffle and repeat beside the other three. */
+internal fun playerWidgetMornyeShowsModes(size: PlayerWidgetSize, width: Int): Boolean = when (size) {
+    PlayerWidgetSize.MORNYE_BAR -> width >= 280
+    PlayerWidgetSize.MORNYE_CARD -> width >= 330
+    else -> size == PlayerWidgetSize.MORNYE_PLAYER
+}
+
+/**
+ * The Mornye background's alpha. One UI blurs behind any alpha but the two
+ * ends, so a fully see-through background keeps the least there is.
+ */
+internal fun playerWidgetMornyeAlpha(transparency: Int): Int =
+    playerWidgetBackgroundAlpha(transparency).coerceAtLeast(1)
 
 /**
  * [width] and [height] in dp. Every shape a launcher allows lands on one of
@@ -90,12 +124,18 @@ internal fun playerWidgetSize(width: Int, height: Int): PlayerWidgetSize = when 
 private val progressSizes = setOf(
     PlayerWidgetSize.IMMERSIVE, PlayerWidgetSize.WIDE, PlayerWidgetSize.NARROW,
     PlayerWidgetSize.TALL, PlayerWidgetSize.STRIP,
+    PlayerWidgetSize.MORNYE_CARD, PlayerWidgetSize.MORNYE_PLAYER,
 )
-private val timedSizes = setOf(PlayerWidgetSize.IMMERSIVE, PlayerWidgetSize.WIDE, PlayerWidgetSize.TALL)
+private val timedSizes = setOf(
+    PlayerWidgetSize.IMMERSIVE, PlayerWidgetSize.WIDE, PlayerWidgetSize.TALL, PlayerWidgetSize.MORNYE_CARD,
+)
+private val mornyeSizes = setOf(
+    PlayerWidgetSize.MORNYE_BAR, PlayerWidgetSize.MORNYE_CARD, PlayerWidgetSize.MORNYE_COVER, PlayerWidgetSize.MORNYE_PLAYER,
+)
 
 /** Whether [size] at [height] dp has room for its progress line. */
 internal fun playerWidgetShowsProgress(size: PlayerWidgetSize, height: Int): Boolean = when (size) {
-    PlayerWidgetSize.WIDE, PlayerWidgetSize.NARROW -> height >= 144
+    PlayerWidgetSize.WIDE, PlayerWidgetSize.NARROW, PlayerWidgetSize.MORNYE_CARD -> height >= 144
     else -> size in progressSizes
 }
 
@@ -340,6 +380,10 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             PlayerWidgetSize.CLASSIC_WIDE -> R.layout.widget_player_classic_wide
             PlayerWidgetSize.CLASSIC_TALL -> R.layout.widget_player_classic
             PlayerWidgetSize.CLASSIC_COMPACT -> R.layout.widget_player_classic_compact
+            PlayerWidgetSize.MORNYE_BAR -> R.layout.widget_player_mornye_bar
+            PlayerWidgetSize.MORNYE_CARD -> R.layout.widget_player_mornye_card
+            PlayerWidgetSize.MORNYE_COVER -> R.layout.widget_player_mornye_cover
+            PlayerWidgetSize.MORNYE_PLAYER -> R.layout.widget_player_mornye
         }
 
         /**
@@ -395,10 +439,12 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             } else 28 * density
             val size = playerWidgetLayoutSize(look, width, height)
             val classicCompact = size == PlayerWidgetSize.CLASSIC_COMPACT
-            val compact = size == PlayerWidgetSize.COVER || size == PlayerWidgetSize.MINI || classicCompact
+            val compact = size == PlayerWidgetSize.COVER || size == PlayerWidgetSize.MINI || classicCompact ||
+                size == PlayerWidgetSize.MORNYE_COVER
+            val mornye = size in mornyeSizes
             val tiny = size == PlayerWidgetSize.TINY
             val views = RemoteViews(context.packageName, layout(size))
-            val colors = palette(context, theme, seed(state))
+            val colors = if (mornye) mornyePalette(theme, seed(state)) else palette(context, theme, seed(state))
             views.setInt(R.id.player_widget_background, "setColorFilter", colors.container)
             // The wallpaper shows through the background alone: the cover,
             // the text and the controls stay solid.
@@ -408,8 +454,16 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.player_widget_rim, if (rim > 0) View.VISIBLE else View.GONE)
             views.setInt(R.id.player_widget_rim, "setColorFilter", colors.onContainer)
             views.setInt(R.id.player_widget_rim, "setImageAlpha", rim)
+            if (mornye && Build.VERSION.SDK_INT >= 31) {
+                // The launcher rounds the root itself, and One UI reads this color's alpha.
+                views.setViewVisibility(R.id.player_widget_background, View.GONE)
+                views.setInt(android.R.id.background, "setBackgroundColor",
+                    ColorUtils.setAlphaComponent(colors.container, playerWidgetMornyeAlpha(transparency)))
+            }
             setText(context, views, state)
-            if (!tiny) views.setViewVisibility(R.id.player_widget_artist, if (showArtist) View.VISIBLE else View.GONE)
+            // A low row has room for the title and the buttons alone.
+            val artistFits = size != PlayerWidgetSize.MORNYE_BAR || height >= 82
+            if (!tiny) views.setViewVisibility(R.id.player_widget_artist, if (showArtist && artistFits) View.VISIBLE else View.GONE)
             // Over a full-bleed cover the text sits on a dark scrim.
             val overCover = compact && cover != null
             views.setTextColor(R.id.player_widget_title, if (overCover) Color.WHITE else colors.onContainer)
@@ -420,6 +474,9 @@ class PlayerWidgetProvider : AppWidgetProvider() {
                 size == PlayerWidgetSize.COVER ->
                     filledCover(context, cover, width, height, density, corner, colors, if (showArtist) 110 else 92)
                 compact -> filledCover(context, cover, width, height, density, corner, colors, 0, classicCompact)
+                size == PlayerWidgetSize.MORNYE_PLAYER ->
+                    meltingCover(context, cover, width, (height * PLAYER_WIDGET_MELT_SHARE).toInt(), density, corner, colors)
+                cover != null && mornye -> roundedCover(cover, 0.13f)
                 cover != null -> roundedCover(cover)
                 else -> placeholder(context, colors)
             }
@@ -454,7 +511,11 @@ class PlayerWidgetProvider : AppWidgetProvider() {
                 ))
             }
             views.setImageViewResource(R.id.player_widget_play_shape, if (playing) R.drawable.widget_shape_squircle else R.drawable.widget_shape_pill)
-            if (tiny) {
+            if (mornye) {
+                bind(R.id.player_widget_play, null, R.id.player_widget_play_icon,
+                    if (playing) R.drawable.ic_mornye_pause else R.drawable.ic_mornye_play,
+                    0, if (overCover) Color.WHITE else colors.onContainer, "toggle")
+            } else if (tiny) {
                 // A see-through button, so the cover stays the widget.
                 bind(R.id.player_widget_play, R.id.player_widget_play_shape, R.id.player_widget_play_icon,
                     if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play, Color.BLACK, Color.WHITE, "toggle")
@@ -465,6 +526,8 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             }
             if (classicCompact) {
                 fitClassicCompact(views, width, height, density)
+            } else if (mornye) {
+                if (size != PlayerWidgetSize.MORNYE_COVER) renderMornyeButtons(context, views, state, size, width, colors, ::bind)
             } else if (size != PlayerWidgetSize.MINI && !tiny) {
                 bind(R.id.player_widget_previous, R.id.player_widget_previous_shape, R.id.player_widget_previous_icon,
                     R.drawable.ic_widget_previous, colors.tonal, colors.onTonal, "previous")
@@ -491,7 +554,9 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             }
             if (size == PlayerWidgetSize.IMMERSIVE) renderExtras(context, views, state, colors, ::bind)
             views.setContentDescription(R.id.player_widget_play, context.getString(if (playing) R.string.player_widget_pause else R.string.player_widget_play))
-            views.setOnClickPendingIntent(R.id.player_widget_root, launchIntent(context, "open"))
+            views.setOnClickPendingIntent(
+                if (mornye) android.R.id.background else R.id.player_widget_root, launchIntent(context, "open"),
+            )
             return views
         }
 
@@ -543,6 +608,47 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.player_widget_up_next, if (active && next.isNotEmpty()) View.VISIBLE else View.GONE)
             views.setTextViewText(R.id.player_widget_up_next, context.getString(R.string.player_widget_up_next, next))
             views.setTextColor(R.id.player_widget_up_next, colors.onContainerVariant)
+        }
+
+        /** The Mornye look's skip buttons, and shuffle, repeat and the Loved heart where they fit. */
+        private fun renderMornyeButtons(
+            context: Context, views: RemoteViews, state: JSONObject, size: PlayerWidgetSize, width: Int, colors: Palette,
+            bind: (root: Int, shape: Int?, icon: Int, iconRes: Int, fill: Int, tint: Int, command: String) -> Unit,
+        ) {
+            val tint = colors.onContainer
+            bind(R.id.player_widget_previous, null, R.id.player_widget_previous_icon, R.drawable.ic_mornye_previous, 0, tint, "previous")
+            bind(R.id.player_widget_next, null, R.id.player_widget_next_icon, R.drawable.ic_mornye_next, 0, tint, "next")
+
+            // A mode that is off is fainter. Before Android 12 bind keeps
+            // the icon's alpha for a disabled button, so a blend stands in.
+            val off = ColorUtils.blendARGB(colors.container, tint, 0.55f)
+            fun mode(root: Int, icon: Int, iconRes: Int, on: Boolean, command: String, label: Int) {
+                bind(root, null, icon, iconRes, 0, if (on || Build.VERSION.SDK_INT >= 31) tint else off, command)
+                if (Build.VERSION.SDK_INT >= 31) views.setInt(icon, "setImageAlpha", if (on) 255 else 140)
+                views.setContentDescription(root, context.getString(label))
+            }
+            val modes = if (playerWidgetMornyeShowsModes(size, width)) View.VISIBLE else View.GONE
+            val shuffle = state.optBoolean("shuffle")
+            mode(R.id.player_widget_shuffle, R.id.player_widget_shuffle_icon, R.drawable.ic_mornye_shuffle, shuffle, "shuffle",
+                if (shuffle) R.string.player_widget_shuffle_on else R.string.player_widget_shuffle_off)
+            views.setViewVisibility(R.id.player_widget_shuffle, modes)
+            val repeat = state.optString("repeat")
+            mode(R.id.player_widget_repeat, R.id.player_widget_repeat_icon,
+                if (repeat == "one") R.drawable.ic_mornye_repeat_one else R.drawable.ic_mornye_repeat,
+                repeat == "all" || repeat == "one", "repeat", when (repeat) {
+                    "all" -> R.string.player_widget_repeat_all
+                    "one" -> R.string.player_widget_repeat_one
+                    else -> R.string.player_widget_repeat_off
+                })
+            views.setViewVisibility(R.id.player_widget_repeat, modes)
+
+            if (size == PlayerWidgetSize.MORNYE_BAR) return
+            val loved = state.optBoolean("loved")
+            bind(R.id.player_widget_favorite, null, R.id.player_widget_favorite_icon,
+                if (loved) R.drawable.ic_mornye_heart_filled else R.drawable.ic_mornye_heart, 0, tint, "favorite")
+            views.setViewVisibility(R.id.player_widget_favorite, if (state.optBoolean("song")) View.VISIBLE else View.GONE)
+            views.setContentDescription(R.id.player_widget_favorite,
+                context.getString(if (loved) R.string.player_widget_unfavorite else R.string.player_widget_favorite))
         }
 
         /**
@@ -598,6 +704,36 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             )
         }
 
+        /**
+         * The Mornye look: the player's muted tones from the cover, or the
+         * style's own white and near black. Like the style itself, it does
+         * not follow the wallpaper's colors.
+         */
+        fun mornyePalette(theme: String?, seed: Int): Palette {
+            val light = theme == "light"
+            val container = when (theme) {
+                "light" -> Color.WHITE
+                "dark" -> 0xff1c1c1e.toInt()
+                else -> {
+                    // Midway through mornyePlayerGradient in mornye_player_background.dart.
+                    val hsl = FloatArray(3)
+                    ColorUtils.colorToHSL(seed, hsl)
+                    val depth = 0.1f + 0.9f * (hsl[2] / 0.35f).coerceIn(0f, 1f)
+                    ColorUtils.HSLToColor(floatArrayOf(hsl[0], minOf(hsl[1], 0.34f), (0.21f + hsl[2] * 0.22f) * depth))
+                }
+            }
+            val text = if (light) 0xff111111.toInt() else Color.WHITE
+            return Palette(
+                container = container,
+                onContainer = text,
+                onContainerVariant = ColorUtils.setAlphaComponent(text, if (light) 0xa6 else 0xc4),
+                primary = text,
+                onPrimary = container,
+                tonal = ColorUtils.blendARGB(container, text, 0.14f),
+                onTonal = text,
+            )
+        }
+
         private fun tonalPalette(seed: Int, dark: Boolean): Palette {
             val hsl = FloatArray(3)
             ColorUtils.colorToHSL(seed, hsl)
@@ -623,8 +759,8 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        private fun roundedCover(source: Bitmap): Bitmap {
-            // Avoid upscaling the 256px artwork written by Dart; skip extra copy when already square.
+        private fun roundedCover(source: Bitmap, corner: Float = 0.2f): Bitmap {
+            // Avoid upscaling the 512px artwork written by Dart; skip extra copy when already square.
             val size = minOf(source.width, source.height, 256).coerceAtLeast(1)
             val scaled = if (source.width == size && source.height == size) {
                 source
@@ -633,7 +769,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             }
             val result = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             // Expressive covers use large corners: about a fifth of the side.
-            val radius = size * 0.2f
+            val radius = size * corner
             Canvas(result).drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             })
@@ -725,6 +861,52 @@ class PlayerWidgetProvider : AppWidgetProvider() {
                 }
                 val to = if (content > 0) contentTop + (h - contentTop) * 0.5f else h.toFloat()
                 shader = LinearGradient(0f, from, 0f, to, Color.TRANSPARENT, 0xcc000000.toInt(), Shader.TileMode.CLAMP)
+            })
+            return result
+        }
+
+        /**
+         * The large Mornye layout's cover: solid at the top, then gone by its
+         * lower edge, so the background's color and blur take over.
+         */
+        private fun meltingCover(
+            context: Context, source: Bitmap?, width: Int, height: Int, density: Float, corner: Float, colors: Palette,
+        ): Bitmap {
+            val scale = minOf(density, 2f, 640f / maxOf(width, height, 1))
+            val w = (width * scale).toInt().coerceAtLeast(1)
+            val h = (height * scale).toInt().coerceAtLeast(1)
+            val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(result)
+            if (source == null) {
+                val icon = context.getDrawable(R.drawable.ic_widget_music)!!.mutate()
+                icon.setTint(colors.onContainerVariant)
+                val side = (minOf(w, h) * 0.34f).toInt()
+                icon.setBounds((w - side) / 2, (h - side) / 2, (w + side) / 2, (h + side) / 2)
+                icon.draw(canvas)
+                return result
+            }
+            val fill = maxOf(w / source.width.toFloat(), h / source.height.toFloat())
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                    setLocalMatrix(android.graphics.Matrix().apply {
+                        setScale(fill, fill)
+                        postTranslate((w - source.width * fill) / 2, (h - source.height * fill) / 2)
+                    })
+                }
+            }
+            // Only the top corners are the widget's own.
+            val radius = corner * scale / density
+            canvas.drawRoundRect(0f, 0f, w.toFloat(), h + radius, radius, radius, paint)
+            // The eased fade of mornyeEasedGradient: a plain one shows as a band.
+            val steps = 12
+            val colorsDown = IntArray(steps + 1) {
+                val t = it / steps.toFloat()
+                Color.argb((255 * (1 - t * t * (3 - 2 * t))).toInt(), 0, 0, 0)
+            }
+            val stops = FloatArray(steps + 1) { 0.45f + 0.55f * it / steps }
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                shader = LinearGradient(0f, 0f, 0f, h.toFloat(), colorsDown, stops, Shader.TileMode.CLAMP)
             })
             return result
         }

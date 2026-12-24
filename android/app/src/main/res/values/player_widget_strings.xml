@@ -23,6 +23,8 @@
     <string name="player_widget_layout">Layout</string>
     <string name="player_widget_layout_detailed">Detailed</string>
     <string name="player_widget_layout_classic">Classic</string>
+    <string name="player_widget_layout_mornye" translatable="false">Mornye</string>
+    <string name="player_widget_layout_mornye_description">Plain buttons on the cover\'s color. Make it see-through and One UI blurs the wallpaper behind it.</string>
     <string name="player_widget_layout_detailed_description">Adds the progress line, times and more buttons where the widget has room.</string>
     <string name="player_widget_layout_classic_description">The earlier look: cover, title and playback buttons, nothing more.</string>
     <string name="player_widget_layout_no_length">What is playing now has no length, so no line shows.</string>

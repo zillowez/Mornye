@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -16,6 +17,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
@@ -122,6 +124,7 @@ class PlayerWidgetConfigurationActivity : Activity() {
         listOf(
             "detailed" to R.string.player_widget_layout_detailed,
             PLAYER_WIDGET_CLASSIC to R.string.player_widget_layout_classic,
+            PLAYER_WIDGET_MORNYE to R.string.player_widget_layout_mornye,
         ).forEachIndexed { index, (key, label) ->
             val segment = TextView(this).apply {
                 text = getString(label)
@@ -130,7 +133,16 @@ class PlayerWidgetConfigurationActivity : Activity() {
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
-                    if (look != key) { look = key; refresh() }
+                    if (look != key) {
+                        look = key
+                        // Its blur needs a see-through background; a solid one
+                        // is still a drag away.
+                        if (key == PLAYER_WIDGET_MORNYE && transparency == 0) {
+                            transparency = 40
+                            this@PlayerWidgetConfigurationActivity.findViewById<SeekBar>(R.id.config_transparency).progress = 8
+                        }
+                        refresh()
+                    }
                 }
             }
             looks.addView(segment, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
@@ -228,6 +240,16 @@ class PlayerWidgetConfigurationActivity : Activity() {
             pivotY = 0f
             scaleX = scale
             scaleY = scale
+            if (look == PLAYER_WIDGET_MORNYE && Build.VERSION.SDK_INT >= 31) {
+                // The launcher rounds this look; nothing does here.
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(
+                        0, 0, view.width, view.height,
+                        resources.getDimension(android.R.dimen.system_app_widget_background_radius),
+                    )
+                }
+                clipToOutline = true
+            }
         }
         preview.removeAllViews()
         preview.layoutParams = preview.layoutParams.apply { this.height = (height * scale * density).toInt() }
@@ -241,12 +263,15 @@ class PlayerWidgetConfigurationActivity : Activity() {
         )
         val classic = look == PLAYER_WIDGET_CLASSIC
         val detail = getString(
-            if (classic) R.string.player_widget_layout_classic_description
-            else R.string.player_widget_layout_detailed_description,
+            when (look) {
+                PLAYER_WIDGET_CLASSIC -> R.string.player_widget_layout_classic_description
+                PLAYER_WIDGET_MORNYE -> R.string.player_widget_layout_mornye_description
+                else -> R.string.player_widget_layout_detailed_description
+            },
         )
         // A station has no length, so its widget draws no line in either layout.
         val lineless = !classic && state.optBoolean("canPlay") && state.optLong("duration") <= 0 &&
-            playerWidgetShowsProgress(playerWidgetSize(width, height), height)
+            playerWidgetShowsProgress(playerWidgetLayoutSize(look, width, height), height)
         findViewById<TextView>(R.id.config_look_description).text =
             if (lineless) "$detail ${getString(R.string.player_widget_layout_no_length)}" else detail
         // A see-through widget needs something behind it to be judged.

@@ -122,6 +122,35 @@ class PlayerWidgetSizeTest {
     }
 
     @Test
+    fun theMornyeLookPicksItsOwnLayouts() {
+        fun size(width: Int, height: Int) = playerWidgetLayoutSize(PLAYER_WIDGET_MORNYE, width, height)
+        assertEquals(PlayerWidgetSize.TINY, size(93, 102))
+        assertEquals(PlayerWidgetSize.MORNYE_BAR, size(373, 102))
+        assertEquals(PlayerWidgetSize.MORNYE_BAR, size(230, 80))
+        assertEquals(PlayerWidgetSize.MORNYE_CARD, size(373, 204))
+        assertEquals(PlayerWidgetSize.MORNYE_CARD, size(300, 130))
+        assertEquals(PlayerWidgetSize.MORNYE_COVER, size(180, 204))
+        assertEquals(PlayerWidgetSize.MORNYE_COVER, size(180, 102))
+        assertEquals(PlayerWidgetSize.MORNYE_COVER, size(220, 420))
+        assertEquals(PlayerWidgetSize.MORNYE_PLAYER, size(373, 420))
+        assertEquals(PlayerWidgetSize.MORNYE_PLAYER, size(230, 240))
+
+        // Shuffle and repeat give way before the other buttons get too small.
+        assertFalse(playerWidgetMornyeShowsModes(PlayerWidgetSize.MORNYE_BAR, 279))
+        assertTrue(playerWidgetMornyeShowsModes(PlayerWidgetSize.MORNYE_BAR, 280))
+        assertFalse(playerWidgetMornyeShowsModes(PlayerWidgetSize.MORNYE_CARD, 329))
+        assertTrue(playerWidgetMornyeShowsModes(PlayerWidgetSize.MORNYE_CARD, 330))
+        assertFalse(playerWidgetMornyeShowsModes(PlayerWidgetSize.MORNYE_COVER, 400))
+    }
+
+    @Test
+    fun aSeeThroughMornyeWidgetKeepsAnAlphaOneUiCanBlur() {
+        assertEquals(255, playerWidgetMornyeAlpha(0))
+        assertEquals(153, playerWidgetMornyeAlpha(40))
+        assertEquals(1, playerWidgetMornyeAlpha(100))
+    }
+
+    @Test
     fun theProgressLineMovesOnFromTheLastPosition() {
         // Playing: 10 s read at 1000, two seconds later, at normal speed.
         assertEquals(12_000L, playerWidgetPosition(10_000, 1_000, 1.0, 180_000, 3_000))

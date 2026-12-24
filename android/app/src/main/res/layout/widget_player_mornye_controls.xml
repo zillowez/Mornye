@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Five plain buttons in one row, as Mornye's own player draws them. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:gravity="center_vertical" android:orientation="horizontal">
+    <FrameLayout android:id="@+id/player_widget_shuffle" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:contentDescription="@string/player_widget_shuffle_off">
+        <ImageView android:id="@+id/player_widget_shuffle_icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center"
+            android:src="@drawable/ic_mornye_shuffle" android:importantForAccessibility="no" />
+    </FrameLayout>
+    <FrameLayout android:id="@+id/player_widget_previous" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:contentDescription="@string/player_widget_previous">
+        <ImageView android:id="@+id/player_widget_previous_icon" android:layout_width="24dp" android:layout_height="24dp" android:layout_gravity="center"
+            android:src="@drawable/ic_mornye_previous" android:importantForAccessibility="no" />
+    </FrameLayout>
+    <FrameLayout android:id="@+id/player_widget_play" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:contentDescription="@string/player_widget_play">
+        <ImageView android:id="@+id/player_widget_play_icon" android:layout_width="28dp" android:layout_height="28dp" android:layout_gravity="center"
+            android:src="@drawable/ic_mornye_play" android:importantForAccessibility="no" />
+    </FrameLayout>
+    <FrameLayout android:id="@+id/player_widget_next" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:contentDescription="@string/player_widget_next">
+        <ImageView android:id="@+id/player_widget_next_icon" android:layout_width="24dp" android:layout_height="24dp" android:layout_gravity="center"
+            android:src="@drawable/ic_mornye_next" android:importantForAccessibility="no" />
+    </FrameLayout>
+    <FrameLayout android:id="@+id/player_widget_repeat" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:contentDescription="@string/player_widget_repeat_off">
+        <ImageView android:id="@+id/player_widget_repeat_icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center"
+            android:src="@drawable/ic_mornye_repeat" android:importantForAccessibility="no" />
+    </FrameLayout>
+</LinearLayout>
